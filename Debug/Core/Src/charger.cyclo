@@ -1,0 +1,6 @@
+../Core/Src/charger.c:37:17:U16LE	1
+../Core/Src/charger.c:38:13:Alarm_Update	11
+../Core/Src/charger.c:65:13:Record	4
+../Core/Src/charger.c:75:6:Charger_Init	1
+../Core/Src/charger.c:87:6:Charger_OnFrame	17
+../Core/Src/charger.c:122:6:Charger_Monitor	10

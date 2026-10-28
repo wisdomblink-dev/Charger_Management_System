@@ -1,0 +1,5 @@
+../Core/Src/scheduler.c:7:6:Scheduler_Init	40	static
+../Core/Src/scheduler.c:17:6:Scheduler_Register	16	static
+../Core/Src/scheduler.c:22:6:Scheduler_TickISR	4	static
+../Core/Src/scheduler.c:23:10:Scheduler_NowMs	4	static
+../Core/Src/scheduler.c:25:6:Scheduler_Run	32	static

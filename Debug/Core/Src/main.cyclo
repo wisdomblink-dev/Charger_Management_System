@@ -1,3 +1,7 @@
-../Core/Src/main.c:68:5:main	1
-../Core/Src/main.c:116:6:SystemClock_Config	3
-../Core/Src/main.c:166:6:Error_Handler	1
+../Core/Src/main.c:64:13:App_Inputs5ms	1
+../Core/Src/main.c:68:13:App_Monitor10ms	1
+../Core/Src/main.c:72:13:App_Display100ms	1
+../Core/Src/main.c:76:6:HAL_TIM_PeriodElapsedCallback	2
+../Core/Src/main.c:87:5:main	2
+../Core/Src/main.c:147:6:SystemClock_Config	3
+../Core/Src/main.c:197:6:Error_Handler	1

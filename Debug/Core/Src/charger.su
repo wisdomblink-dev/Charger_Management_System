@@ -1,0 +1,6 @@
+../Core/Src/charger.c:37:17:U16LE	16	static
+../Core/Src/charger.c:38:13:Alarm_Update	24	static
+../Core/Src/charger.c:65:13:Record	32	static
+../Core/Src/charger.c:75:6:Charger_Init	200	static
+../Core/Src/charger.c:87:6:Charger_OnFrame	56	static
+../Core/Src/charger.c:122:6:Charger_Monitor	40	static

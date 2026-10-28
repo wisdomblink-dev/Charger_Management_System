@@ -1,44 +1,79 @@
 #include "can_test.h"
 #include "fdcan.h"
+#include "scheduler.h"
+#include "charger.h"
 
-/* Board B: change ID to 0x102 and first byte to 0xB1. */
-volatile uint32_t can_tx_enabled = 1;
-volatile uint32_t can_tx_id = 0x101;
-volatile uint32_t can_tx_period_ms = 500;
-volatile uint8_t can_tx_data[8] = {0xA1,0x12,0x34,0x56,0x78,0x9A,0xBC,0xDE};
 volatile uint32_t can_ready, can_init_step, can_hal_error;
-volatile uint32_t can_tx_queued, can_tx_ok, can_tx_failed, can_tx_api_errors;
+/* Receive-only observer: no application frames are transmitted. Normal mode ACKs. */
+volatile CanRxSlot can_rx_slots[CAN_RX_SLOT_COUNT];
+volatile CanRxLog can_rx_log[CAN_RX_LOG_COUNT];
+volatile uint32_t can_rx_slot_count, can_rx_slot_overflow, can_rx_log_next;
 volatile uint32_t can_rx_count, can_rx_id, can_rx_length, can_rx_extended;
 volatile uint8_t can_rx_data[8];
 volatile uint32_t can_rx_tick, can_rx_api_errors, can_rx_fifo_lost;
 volatile uint32_t can_bus_off, can_error_passive, can_last_error;
 volatile uint32_t can_tx_error_count, can_rx_error_count;
-static uint32_t pending, last_tx, last_status;
+static uint32_t last_status;
+
+static void CAN_RecordRx(const FDCAN_RxHeaderTypeDef *rx,
+                         const uint8_t *data, uint32_t now)
+{
+  uint32_t extended = (rx->IdType == FDCAN_EXTENDED_ID);
+  uint32_t length = (rx->DataLength <= 8) ? rx->DataLength : 8;
+  uint32_t slot = CAN_RX_SLOT_COUNT;
+  for (uint32_t i = 0; i < can_rx_slot_count; i++)
+  {
+    if (can_rx_slots[i].id == rx->Identifier &&
+        can_rx_slots[i].extended == extended) { slot = i; break; }
+  }
+  if (slot == CAN_RX_SLOT_COUNT && can_rx_slot_count < CAN_RX_SLOT_COUNT)
+    slot = can_rx_slot_count++;
+  if (slot < CAN_RX_SLOT_COUNT)
+  {
+    volatile CanRxSlot *entry = &can_rx_slots[slot];
+    entry->valid = 0;
+    entry->period_ms = entry->count ? now - entry->last_ms : 0;
+    entry->id = rx->Identifier;
+    entry->extended = extended;
+    entry->length = rx->DataLength;
+    for (uint32_t i = 0; i < 8; i++) entry->data[i] = i < length ? data[i] : 0;
+    entry->last_ms = now;
+    entry->age_ms = 0;
+    entry->count++;
+    entry->valid = 1;
+  }
+  else can_rx_slot_overflow++;
+
+  volatile CanRxLog *log = &can_rx_log[can_rx_log_next];
+  log->sequence = 0; /* Zero means empty or currently being written. */
+  log->tick_ms = now;
+  log->id = rx->Identifier;
+  log->extended = extended;
+  log->length = rx->DataLength;
+  for (uint32_t i = 0; i < 8; i++) log->data[i] = i < length ? data[i] : 0;
+  log->sequence = can_rx_count + 1;
+  can_rx_log_next = (can_rx_log_next + 1) % CAN_RX_LOG_COUNT;
+}
 
 void CAN_Test_Init(void)
 {
-  can_init_step = 1;
+  Charger_Init();
+  can_init_step = charger.can.init_step = 1;
   if (HAL_FDCAN_ConfigGlobalFilter(&hfdcan1, FDCAN_ACCEPT_IN_RX_FIFO0,
       FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE) != HAL_OK)
     return;
-  can_init_step = 2;
+  can_init_step = charger.can.init_step = 2;
   if (HAL_FDCAN_Start(&hfdcan1) != HAL_OK) return;
-  can_init_step = 3;
-  can_ready = 1;
+  can_init_step = charger.can.init_step = 3;
+  can_ready = charger.can.ready = 1;
 }
 
 void CAN_Test_Poll(void)
 {
-  uint32_t now = HAL_GetTick();
+  uint32_t now = Scheduler_NowMs();
   FDCAN_RxHeaderTypeDef rx;
   uint8_t data[64];
-  if (!can_ready) { can_hal_error = HAL_FDCAN_GetError(&hfdcan1); return; }
-  if (pending && !HAL_FDCAN_IsTxBufferMessagePending(&hfdcan1, pending))
-  {
-    if (hfdcan1.Instance->TXBTO & pending) can_tx_ok++;
-    else can_tx_failed++;
-    pending = 0;
-  }
+  if (!can_ready) { can_hal_error = HAL_FDCAN_GetError(&hfdcan1); charger.can.hal_error = can_hal_error; return; }
   for (uint32_t n = 0; n < 3 &&
        HAL_FDCAN_GetRxFifoFillLevel(&hfdcan1, FDCAN_RX_FIFO0); n++)
   {
@@ -51,6 +86,10 @@ void CAN_Test_Poll(void)
     for (uint32_t i = 0; i < 8; i++)
       can_rx_data[i] = (i < rx.DataLength) ? data[i] : 0;
     can_rx_tick = now;
+    Charger_OnFrame(rx.Identifier, rx.IdType == FDCAN_EXTENDED_ID,
+                    rx.RxFrameType != FDCAN_DATA_FRAME, rx.FDFormat != FDCAN_CLASSIC_CAN,
+                    rx.DataLength, data, now);
+    CAN_RecordRx(&rx, data, now);
     can_rx_count++;
   }
   if ((uint32_t)(now - last_status) >= 100)
@@ -58,6 +97,8 @@ void CAN_Test_Poll(void)
     FDCAN_ProtocolStatusTypeDef status = {0};
     FDCAN_ErrorCountersTypeDef errors = {0};
     last_status = now;
+    for (uint32_t i = 0; i < can_rx_slot_count; i++)
+      can_rx_slots[i].age_ms = now - can_rx_slots[i].last_ms;
     if (HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status) == HAL_OK)
     {
       can_bus_off = status.BusOff;
@@ -75,28 +116,18 @@ void CAN_Test_Poll(void)
       __HAL_FDCAN_CLEAR_FLAG(&hfdcan1, FDCAN_FLAG_RX_FIFO0_MESSAGE_LOST);
     }
     can_hal_error = HAL_FDCAN_GetError(&hfdcan1);
-  }
-  if (can_tx_enabled && !pending && !can_bus_off &&
-      (uint32_t)(now - last_tx) >= (can_tx_period_ms ? can_tx_period_ms : 1))
-  {
-    FDCAN_TxHeaderTypeDef tx = {0};
-    uint32_t id = can_tx_id;
-    last_tx = now;
-    if (id > 0x7FF) { can_tx_api_errors++; return; }
-    tx.Identifier = id;
-    tx.IdType = FDCAN_STANDARD_ID;
-    tx.TxFrameType = FDCAN_DATA_FRAME;
-    tx.DataLength = FDCAN_DLC_BYTES_8;
-    tx.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
-    tx.BitRateSwitch = FDCAN_BRS_OFF;
-    tx.FDFormat = FDCAN_CLASSIC_CAN;
-    tx.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
-    for (uint32_t i = 0; i < 8; i++) data[i] = can_tx_data[i];
-    if (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &tx, data) == HAL_OK)
-    {
-      pending = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(&hfdcan1);
-      can_tx_queued++;
-    }
-    else can_tx_api_errors++;
+    if (can_bus_off && !charger.can.bus_off) charger.can.bus_off_count++;
+    charger.can.bus_off = can_bus_off;
+    charger.can.error_passive = can_error_passive;
+    charger.can.last_error = can_last_error;
+    charger.can.tx_error_count = can_tx_error_count;
+    charger.can.rx_error_count = can_rx_error_count;
+    charger.can.rx_count = can_rx_count;
+    charger.can.rx_api_errors = can_rx_api_errors;
+    charger.can.fifo_lost = can_rx_fifo_lost;
+    charger.can.slot_overflow = can_rx_slot_overflow;
+    charger.can.hal_error = can_hal_error;
   }
 }
+
+
