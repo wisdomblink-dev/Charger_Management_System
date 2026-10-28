@@ -1,0 +1,11 @@
+../Core/Src/hmi.c:28:12:NameOK	13
+../Core/Src/hmi.c:39:12:Prepare	7
+../Core/Src/hmi.c:49:5:HMI_SetText	11
+../Core/Src/hmi.c:64:5:HMI_SetNumber	4
+../Core/Src/hmi.c:71:6:HMI_Init	1
+../Core/Src/hmi.c:79:6:HMI_Test100ms	2
+../Core/Src/hmi.c:88:13:ReceivePoll	10
+../Core/Src/hmi.c:107:6:HMI_Poll	24
+../Core/Src/hmi.c:148:6:HAL_UART_TxCpltCallback	2
+../Core/Src/hmi.c:152:6:HAL_UART_RxCpltCallback	3
+../Core/Src/hmi.c:161:6:HAL_UART_ErrorCallback	2

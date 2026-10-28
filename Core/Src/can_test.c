@@ -2,6 +2,7 @@
 #include "fdcan.h"
 #include "scheduler.h"
 #include "charger.h"
+#include "can_config.h"
 
 volatile uint32_t can_ready, can_init_step, can_hal_error;
 /* Receive-only observer: no application frames are transmitted. Normal mode ACKs. */
@@ -55,9 +56,55 @@ static void CAN_RecordRx(const FDCAN_RxHeaderTypeDef *rx,
   can_rx_log_next = (can_rx_log_next + 1) % CAN_RX_LOG_COUNT;
 }
 
+/* Called after CubeMX MX_FDCAN1_Init but before filter setup/Start.
+ * No other FDCAN instance may be active: kernel divider/clock is shared on G4. */
+static HAL_StatusTypeDef CAN_ApplyAppConfig(void)
+{
+  uint32_t kernel_hz = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_FDCAN);
+  uint32_t prescaler = AppCAN_Prescaler(kernel_hz);
+  charger.can.kernel_clock_hz = kernel_hz;
+  if (!prescaler) { charger.can.config_error = 1; return HAL_ERROR; }
+  /* Already INIT/READY after CubeMX init: configure without clock/pin teardown. */
+  hfdcan1.Init.ClockDivider = FDCAN_CLOCK_DIV1;
+  hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
+  hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
+  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.TransmitPause = DISABLE;
+  hfdcan1.Init.ProtocolException = DISABLE;
+  hfdcan1.Init.NominalPrescaler = prescaler;
+  hfdcan1.Init.NominalTimeSeg1 = APP_CAN_SEG1_TQ;
+  hfdcan1.Init.NominalTimeSeg2 = APP_CAN_SEG2_TQ;
+  hfdcan1.Init.NominalSyncJumpWidth = APP_CAN_SJW_TQ;
+  hfdcan1.Init.DataPrescaler = 1;
+  hfdcan1.Init.DataTimeSeg1 = 1;
+  hfdcan1.Init.DataTimeSeg2 = 1;
+  hfdcan1.Init.DataSyncJumpWidth = 1;
+  hfdcan1.Init.StdFiltersNbr = 0;
+  hfdcan1.Init.ExtFiltersNbr = 0;
+  hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
+  if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
+    { charger.can.config_error = 3; return HAL_ERROR; }
+  /* Read hardware back rather than reporting only the requested bitrate. */
+  uint32_t nbtp = hfdcan1.Instance->NBTP;
+  uint32_t expected = ((APP_CAN_SJW_TQ-1U) << FDCAN_NBTP_NSJW_Pos) |
+                      ((APP_CAN_SEG1_TQ-1U) << FDCAN_NBTP_NTSEG1_Pos) |
+                      ((APP_CAN_SEG2_TQ-1U) << FDCAN_NBTP_NTSEG2_Pos) |
+                      ((prescaler-1U) << FDCAN_NBTP_NBRP_Pos);
+  charger.can.nbtp = nbtp;
+  charger.can.ckdiv = FDCAN_CONFIG->CKDIV;
+  if (nbtp != expected || charger.can.ckdiv != FDCAN_CLOCK_DIV1)
+    { charger.can.config_error = 4; return HAL_ERROR; }
+  charger.can.nominal_prescaler = prescaler;
+  charger.can.bitrate = kernel_hz / prescaler / APP_CAN_BIT_TQ;
+  return HAL_OK;
+}
+
 void CAN_Test_Init(void)
 {
   Charger_Init();
+  can_ready = 0;
+  can_init_step = charger.can.init_step = 10; /* Apply application timing. */
+  if (CAN_ApplyAppConfig() != HAL_OK) return;
   can_init_step = charger.can.init_step = 1;
   if (HAL_FDCAN_ConfigGlobalFilter(&hfdcan1, FDCAN_ACCEPT_IN_RX_FIFO0,
       FDCAN_ACCEPT_IN_RX_FIFO0, FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE) != HAL_OK)
@@ -71,6 +118,7 @@ void CAN_Test_Init(void)
 void CAN_Test_Poll(void)
 {
   uint32_t now = Scheduler_NowMs();
+  charger.can.poll_count++;
   FDCAN_RxHeaderTypeDef rx;
   uint8_t data[64];
   if (!can_ready) { can_hal_error = HAL_FDCAN_GetError(&hfdcan1); charger.can.hal_error = can_hal_error; return; }
@@ -97,6 +145,11 @@ void CAN_Test_Poll(void)
     FDCAN_ProtocolStatusTypeDef status = {0};
     FDCAN_ErrorCountersTypeDef errors = {0};
     last_status = now;
+    charger.can.cccr = hfdcan1.Instance->CCCR;
+    charger.can.nbtp = hfdcan1.Instance->NBTP;
+    charger.can.ckdiv = FDCAN_CONFIG->CKDIV;
+    charger.can.rx_fifo_status = hfdcan1.Instance->RXF0S;
+    charger.can.rx_pin_high = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_11) == GPIO_PIN_SET;
     for (uint32_t i = 0; i < can_rx_slot_count; i++)
       can_rx_slots[i].age_ms = now - can_rx_slots[i].last_ms;
     if (HAL_FDCAN_GetProtocolStatus(&hfdcan1, &status) == HAL_OK)
@@ -129,5 +182,8 @@ void CAN_Test_Poll(void)
     charger.can.hal_error = can_hal_error;
   }
 }
+
+
+
 
 

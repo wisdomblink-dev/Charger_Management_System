@@ -40,6 +40,8 @@ typedef struct {
 } ChargerAlarm;
 typedef struct {
   uint32_t ready, init_step, hal_error, bitrate;
+  uint32_t kernel_clock_hz, nominal_prescaler, config_error;
+  uint32_t poll_count, nbtp, ckdiv, cccr, rx_fifo_status, rx_pin_high;
   uint32_t rx_count, rx_api_errors, fifo_lost, slot_overflow;
   uint32_t tx_error_count, rx_error_count, last_error, error_passive, bus_off;
   uint32_t bus_off_count;
@@ -59,3 +61,5 @@ void Charger_OnFrame(uint32_t id, uint32_t extended, uint32_t remote,
                      uint32_t fd, uint32_t length, const uint8_t *data, uint32_t now);
 void Charger_Monitor(uint32_t now);
 #endif
+
+

@@ -82,7 +82,7 @@ void Charger_Init(void)
   charger.status.nmt = CHARGER_NMT_UNKNOWN;
   charger.alarm.fault_text = "Not received";
   charger.alarm.warning_text = "Not received";
-  charger.can.bitrate = 1000000;
+  /* bitrate is populated only after successful application CAN configuration. */
 }
 void Charger_OnFrame(uint32_t id, uint32_t extended, uint32_t remote,
                      uint32_t fd, uint32_t len, const uint8_t *data, uint32_t now)
@@ -131,3 +131,4 @@ void Charger_Monitor(uint32_t now)
     charger.status.valid && charger.rx.status.state == CHARGER_RX_FRESH &&
     charger.rx.heartbeat.state == CHARGER_RX_FRESH && charger.status.nmt == CHARGER_NMT_OPERATIONAL;
 }
+
