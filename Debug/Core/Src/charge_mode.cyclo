@@ -1,0 +1,2 @@
+../Core/Src/charge_mode.c:5:6:ChargeMode_Init	1
+../Core/Src/charge_mode.c:10:6:ChargeMode_Update	10

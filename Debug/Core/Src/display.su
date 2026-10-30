@@ -1,0 +1,2 @@
+../Core/Src/display.c:9:13:Append	32	static
+../Core/Src/display.c:17:6:Display_Update100ms	328	static

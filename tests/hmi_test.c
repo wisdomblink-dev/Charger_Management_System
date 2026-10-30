@@ -51,6 +51,19 @@ int main(void)
   assert(hmi.ack_ok==1 && hmi.ack_error==1 && hmi.last_return==0x1A);
   HMI_Poll(5000); assert(sends==before+1); complete(); HMI_Poll(5010);
   assert(!memcmp(sent,"t0.txt=",7)); complete(); HMI_Poll(5020);
+  complete(); HMI_Poll(5030); complete();
+  HMI_RequestPage(2); HMI_Poll(5040);
+  assert(!memcmp(sent,"page page2",10)); complete();
+  HMI_Poll(5050); assert(!memcmp(sent,"sendme",6)); complete();
+  uint8_t page_reply[]={0x66,2,255,255,255};
+  for(uint32_t i=0;i<5;i++){ *rx_target=page_reply[i]; huart1.RxState=HAL_UART_STATE_READY; HAL_UART_RxCpltCallback(&huart1); }
+  HMI_Poll(5060);
+  assert(hmi.page_valid && hmi.current_page==2 && hmi.page_rx_count==1);
+  uint32_t page_sends=hmi.page_tx_count;
+  HMI_RequestPage(2); HMI_Poll(5070); assert(hmi.page_tx_count==page_sends);
+  HMI_RequestPage(0); HMI_Poll(5080); assert(!memcmp(sent,"page page0",10)); complete();
   puts("PASS: Nextion framing, nonblocking buffer, coalescing, unchanged suppression, validation, replies, refresh");
   return 0;
 }
+
+

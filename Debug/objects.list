@@ -1,5 +1,7 @@
 "./Core/Src/can_test.o"
+"./Core/Src/charge_mode.o"
 "./Core/Src/charger.o"
+"./Core/Src/display.o"
 "./Core/Src/fdcan.o"
 "./Core/Src/gpio.o"
 "./Core/Src/hmi.o"
